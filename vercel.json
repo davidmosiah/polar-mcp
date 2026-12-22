@@ -1,10 +1,10 @@
 {
-  "version": 2,
-  "builds": [
-    { "src": "docs/**/*", "use": "@vercel/static" }
-  ],
-  "routes": [
-    { "src": "/", "dest": "/docs/index.html" },
-    { "src": "/(.*)", "dest": "/docs/$1" }
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "redirects": [
+    {
+      "source": "/:path*",
+      "destination": "https://wellness.delx.ai/connectors/polar",
+      "statusCode": 308
+    }
   ]
 }
