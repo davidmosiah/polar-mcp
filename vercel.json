@@ -4,7 +4,12 @@
   "outputDirectory": "docs",
   "redirects": [
     {
-      "source": "/:path*",
+      "source": "/",
+      "destination": "https://wellness.delx.ai/connectors/polar",
+      "statusCode": 308
+    },
+    {
+      "source": "/:path+",
       "destination": "https://wellness.delx.ai/connectors/polar",
       "statusCode": 308
     }
