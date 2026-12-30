@@ -10,6 +10,11 @@ export interface LocalRedirectPlan {
   path: string;
 }
 
+export interface BrowserOpenCommand {
+  command: string;
+  args: string[];
+}
+
 export function parseLocalRedirectUri(value: string): LocalRedirectPlan {
   const url = new URL(value);
   const localHosts = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
@@ -130,10 +135,36 @@ function waitForOAuthCode(
   });
 }
 
+export function browserOpenCommand(
+  url: string,
+  platform: NodeJS.Platform = process.platform
+): BrowserOpenCommand {
+  const parsed = new URL(url);
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    throw new Error(`Unsupported browser URL protocol: ${parsed.protocol}`);
+  }
+  const safeUrl = parsed.toString();
+  if (platform === "darwin") return { command: "open", args: [safeUrl] };
+  // Avoid `cmd /c start`: cmd.exe splits OAuth URLs at `&` query separators
+  // and exposes shell metacharacters. `rundll32 url.dll,FileProtocolHandler`
+  // opens the URL directly without invoking a shell.
+  if (platform === "win32") {
+    return { command: "rundll32", args: ["url.dll,FileProtocolHandler", safeUrl] };
+  }
+  return { command: "xdg-open", args: [safeUrl] };
+}
+
 function openBrowser(url: string): void {
-  const command = process.platform === "darwin" ? "open" : process.platform === "win32" ? "cmd" : "xdg-open";
-  const args = process.platform === "win32" ? ["/c", "start", "", url] : [url];
-  const child = spawn(command, args, { detached: true, stdio: "ignore" });
+  const { command, args } = browserOpenCommand(url);
+  const child = spawn(command, args, {
+    detached: true,
+    stdio: "ignore",
+    shell: false,
+    windowsHide: true
+  });
+  child.on("error", () => {
+    console.error("Browser launch failed. Restart auth with --no-open to open the authorization URL manually.");
+  });
   child.unref();
 }
 

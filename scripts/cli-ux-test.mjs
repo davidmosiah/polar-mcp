@@ -3,8 +3,9 @@ import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { parseLocalRedirectUri } from '../dist/cli/auth.js';
+import { browserOpenCommand, parseLocalRedirectUri } from '../dist/cli/auth.js';
 import { buildConnectionStatus } from '../dist/services/connection-status.js';
+import { PolarClient } from '../dist/services/polar-client.js';
 
 const defaultScopes = 'activity:read calendar:read continuous_samples:read devices:read nightly_recharge:read ppi_data:read profile:read routes:read skin_contact:read sleep:read sports:read temperature_measurement:read tests:read training_sessions:read training_targets:read user_subscription:read';
 const dir = mkdtempSync(join(tmpdir(), 'polar-mcp-cli-'));
@@ -51,6 +52,48 @@ try {
     path: '/callback'
   });
   assert.throws(() => parseLocalRedirectUri('https://example.com/callback'), /local redirect URI/i);
+
+  const authUrl = new PolarClient({
+    clientId: 'client-id',
+    clientSecret: 'client-secret',
+    redirectUri: 'http://127.0.0.1:4567/callback',
+    scopes: defaultScopes.split(' '),
+    tokenPath,
+    privacyMode: 'summary',
+    cacheEnabled: false,
+    cachePath: join(dir, 'cache.sqlite')
+  }).authUrl('state1234');
+  assert.ok(authUrl.split('&').length >= 5, 'Polar OAuth URL must include multiple &-separated query parameters');
+
+  const winOpen = browserOpenCommand(authUrl, 'win32');
+  assert.notEqual(winOpen.command.toLowerCase(), 'cmd', 'win32 must not invoke cmd.exe, which splits OAuth URLs at &');
+  assert.notEqual(winOpen.command.toLowerCase(), 'cmd.exe', 'win32 must not invoke cmd.exe, which splits OAuth URLs at &');
+  assert.equal(winOpen.command, 'rundll32');
+  assert.deepEqual(winOpen.args, ['url.dll,FileProtocolHandler', authUrl]);
+  const winParsed = new URL(winOpen.args[1]);
+  assert.equal(winParsed.searchParams.get('client_id'), 'client-id');
+  assert.equal(winParsed.searchParams.get('redirect_uri'), 'http://127.0.0.1:4567/callback');
+  assert.equal(winParsed.searchParams.get('response_type'), 'code');
+  assert.equal(winParsed.searchParams.get('scope'), defaultScopes);
+  assert.equal(winParsed.searchParams.get('state'), 'state1234');
+
+  const injectedUrl = 'https://auth.polar.com/oauth/authorize?client_id=a&state=1" && calc.exe';
+  const winInjected = browserOpenCommand(injectedUrl, 'win32');
+  assert.equal(winInjected.command, 'rundll32');
+  assert.equal(winInjected.args.length, 2);
+  assert.equal(winInjected.args[0], 'url.dll,FileProtocolHandler');
+  assert.doesNotMatch(winInjected.args[1], /[\s"]/, 'Windows browser URL argument must percent-encode spaces and quotes');
+
+  assert.deepEqual(browserOpenCommand(authUrl, 'darwin'), { command: 'open', args: [authUrl] });
+  assert.deepEqual(browserOpenCommand(authUrl, 'linux'), { command: 'xdg-open', args: [authUrl] });
+  assert.throws(
+    () => browserOpenCommand('file:///C:/Windows/System32/calc.exe', 'win32'),
+    /Unsupported browser URL protocol/
+  );
+  assert.throws(
+    () => browserOpenCommand('javascript:alert(1)', 'win32'),
+    /Unsupported browser URL protocol/
+  );
 
   const doctor = spawnSync(process.execPath, ['dist/index.js', 'doctor', '--json'], {
     encoding: 'utf8',
@@ -139,7 +182,7 @@ try {
   assert.equal(doctorAfterSetupPayload.automatic_auth_supported, true);
   assert.ok(doctorAfterSetupPayload.next_steps.some((step) => step.includes('auth')));
 
-  console.log(JSON.stringify({ ok: true, cli_ux: true, doctor: true, status: true, auth_plan: true, setup: true }, null, 2));
+  console.log(JSON.stringify({ ok: true, cli_ux: true, doctor: true, status: true, auth_plan: true, browser_open: true, setup: true }, null, 2));
 } finally {
   rmSync(dir, { recursive: true, force: true });
 }

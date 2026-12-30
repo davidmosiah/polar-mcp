@@ -14,8 +14,7 @@ export function makeError(error: unknown): ToolResponse<{ error: string }> {
   const safeMessage = logToolError(error);
   return {
     isError: true,
-    content: [{ type: "text", text: `Error: ${safeMessage}` }],
-    structuredContent: { error: safeMessage }
+    content: [{ type: "text", text: `Error: ${safeMessage}` }]
   };
 }
 
